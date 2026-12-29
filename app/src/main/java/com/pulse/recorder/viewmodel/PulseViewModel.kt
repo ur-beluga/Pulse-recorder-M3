@@ -2,6 +2,7 @@ package com.pulse.recorder.viewmodel
 
 import android.app.Application
 import android.content.Intent
+import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pulse.recorder.audio.AudioPlayerEngine
@@ -54,7 +55,7 @@ data class PulseUiState(
     val activeTab: AppTab = AppTab.STUDIO,
     val theme: PulseTheme = PulseTheme.ROSE,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val waveStyle: StudioWaveStyle = StudioWaveStyle.BARS,
+    val waveStyle: StudioWaveStyle = StudioWaveStyle.LIQUID,
     val playStyle: LibraryPlayStyle = LibraryPlayStyle.BARS,
     val sortOrder: SortOrder = SortOrder.NEWEST,
     val audioSettings: AudioSettings = AudioSettings(),
@@ -172,6 +173,16 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
+            RecordingService.commands.collect { cmd ->
+                when (cmd) {
+                    RecordingService.NotificationCommand.TOGGLE_PAUSE -> togglePauseRecording()
+                    RecordingService.NotificationCommand.ADD_FLAG -> addLiveFlag()
+                    RecordingService.NotificationCommand.STOP_AND_SAVE -> stopRecording()
+                }
+            }
+        }
+
+        viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) { repository.loadAllClips() }
             val draft = withContext(Dispatchers.IO) { repository.loadPendingDraft() }
             _uiState.update {
@@ -186,6 +197,28 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun showMessage(message: String, durationMs: Long = 2600L) = emitSnackbar(message, durationMs = durationMs)
+
+    fun showNotificationSettingsHint() {
+        emitSnackbar(
+            message = "Enable notifications to show the live recording bar",
+            actionLabel = "Settings",
+            durationMs = 5200L,
+            onAction = {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, appContext.packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                _shareEvents.tryEmit(intent)
+            }
+        )
+    }
+
+    private fun themeAccentColorArgb(theme: PulseTheme = _uiState.value.theme): Int = when (theme) {
+        PulseTheme.ROSE -> 0xFFB51E4D.toInt()
+        PulseTheme.INDIGO -> 0xFF4A44DF.toInt()
+        PulseTheme.SAGE -> 0xFF1A6B42.toInt()
+        PulseTheme.AMBER -> 0xFF994600.toInt()
+    }
 
     private fun emitSnackbar(
         message: String,
@@ -213,6 +246,20 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         repository.setTheme(theme)
         DeviceFeedback.vibrateClick(appContext, 8L)
         _uiState.update { it.copy(theme = theme) }
+        val st = _uiState.value
+        if (st.recState != RecState.IDLE) {
+            RecordingService.updateMetadata(
+                context = appContext,
+                isPaused = st.recState == RecState.PAUSED,
+                elapsedMs = st.elapsedMs,
+                flagCount = st.liveFlags.size,
+                accentColor = themeAccentColorArgb(theme)
+            )
+        }
+    }
+
+    fun cycleTheme() {
+        selectTheme(_uiState.value.theme.next())
     }
 
     fun toggleDarkMode(currentlyDark: Boolean) {
@@ -283,7 +330,12 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (result.isSuccess) {
                 DeviceFeedback.vibrateClick(appContext, 18L)
-                RecordingService.startRecordingMode(appContext)
+                RecordingService.startRecordingMode(
+                    context = appContext,
+                    elapsedMs = 0L,
+                    flagCount = 0,
+                    accentColor = themeAccentColorArgb()
+                )
             } else {
                 emitSnackbar("Can’t use the microphone. Check permission and try again.", durationMs = 4500L)
             }
@@ -295,20 +347,40 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         val st = _uiState.value
         if (st.isBusy || st.recState == RecState.IDLE) return
         DeviceFeedback.vibrateClick(appContext, 14L)
+        val tel = recorder.telemetry.value
         if (st.recState == RecState.RECORDING) {
             recorder.pause()
-            RecordingService.setPausedMode(appContext)
+            RecordingService.setPausedMode(
+                context = appContext,
+                elapsedMs = tel.elapsedMs,
+                flagCount = tel.flags.size,
+                accentColor = themeAccentColorArgb()
+            )
         } else {
             recorder.resume()
-            RecordingService.startRecordingMode(appContext)
+            RecordingService.startRecordingMode(
+                context = appContext,
+                elapsedMs = tel.elapsedMs,
+                flagCount = tel.flags.size,
+                accentColor = themeAccentColorArgb()
+            )
         }
     }
 
     fun addLiveFlag() {
-        if (_uiState.value.recState == RecState.IDLE) return
+        val st = _uiState.value
+        if (st.recState == RecState.IDLE) return
         DeviceFeedback.vibratePattern(appContext, longArrayOf(0, 10, 30, 10))
         val flag = recorder.addFlag()
         if (flag != null) {
+            val tel = recorder.telemetry.value
+            RecordingService.updateMetadata(
+                context = appContext,
+                isPaused = st.recState == RecState.PAUSED,
+                elapsedMs = tel.elapsedMs,
+                flagCount = tel.flags.size,
+                accentColor = themeAccentColorArgb()
+            )
             emitSnackbar("Flagged ${Formatters.formatSec(flag.sec)}")
         }
     }

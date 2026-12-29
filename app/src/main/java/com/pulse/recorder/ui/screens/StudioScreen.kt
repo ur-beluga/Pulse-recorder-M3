@@ -47,10 +47,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -89,6 +94,7 @@ fun StudioScreen(
     val isRec = uiState.recState == RecState.RECORDING
     val isPaused = uiState.recState == RecState.PAUSED
     val isActive = isRec || isPaused
+    var previewTrigger by remember { mutableIntStateOf(0) }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -186,12 +192,22 @@ fun StudioScreen(
                 waveStyle = uiState.waveStyle,
                 recState = uiState.recState,
                 liveAmp = uiState.liveAmp,
-                targetBars = uiState.liveBars
+                previewTrigger = previewTrigger,
+                onTapPreview = {
+                    if (uiState.recState == RecState.IDLE) {
+                        previewTrigger++
+                    }
+                }
             )
 
             WaveStyleSwitcher(
                 selected = uiState.waveStyle,
-                onSelect = onSelectWaveStyle
+                onSelect = { style ->
+                    onSelectWaveStyle(style)
+                    if (uiState.recState == RecState.IDLE) {
+                        previewTrigger++
+                    }
+                }
             )
 
             FlowRow(
@@ -305,25 +321,34 @@ private fun StatusPill(recState: RecState) {
         RecState.IDLE -> colors.onSurfaceMuted.copy(alpha = 0.6f)
     }
 
-    val blink = rememberInfiniteTransition(label = "recDotBlink")
-    val dotScale by blink.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(550),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dotScale"
-    )
-    val dotAlpha by blink.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(550),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dotAlpha"
-    )
+    val dotScale: Float
+    val dotAlpha: Float
+    if (recState == RecState.RECORDING) {
+        val blink = rememberInfiniteTransition(label = "recDotBlink")
+        val s by blink.animateFloat(
+            initialValue = 1f,
+            targetValue = 1.45f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(550),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "dotScale"
+        )
+        val a by blink.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.4f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(550),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "dotAlpha"
+        )
+        dotScale = s
+        dotAlpha = a
+    } else {
+        dotScale = 1f
+        dotAlpha = 1f
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -417,20 +442,6 @@ private fun WaveStyleIcon(style: StudioWaveStyle, tint: Color) {
         val h = size.height
         val sw = 1.6.dp.toPx()
         when (style) {
-            StudioWaveStyle.BARS -> {
-                val heights = listOf(0.28f, 0.56f, 0.90f, 0.50f, 0.22f)
-                heights.forEachIndexed { idx, frac ->
-                    val x = w * (0.14f + idx * 0.18f)
-                    val half = h * frac * 0.5f
-                    drawLine(
-                        color = tint,
-                        start = Offset(x, h / 2f - half),
-                        end = Offset(x, h / 2f + half),
-                        strokeWidth = sw,
-                        cap = StrokeCap.Round
-                    )
-                }
-            }
             StudioWaveStyle.LIQUID -> {
                 val p1 = Path().apply {
                     moveTo(0f, h * 0.5f)
@@ -463,6 +474,22 @@ private fun WaveStyleIcon(style: StudioWaveStyle, tint: Color) {
                         color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.65f),
                         radius = w * fr,
                         center = Offset(w * fx, h * fy)
+                    )
+                }
+            }
+            StudioWaveStyle.CAPSULES -> {
+                val heights = listOf(0.36f, 0.78f, 0.56f, 0.86f)
+                val pillW = w * 0.17f
+                val gap = (w - pillW * heights.size) / (heights.size + 1)
+                val corner = CornerRadius(pillW / 2f, pillW / 2f)
+                heights.forEachIndexed { idx, frac ->
+                    val bh = h * frac
+                    val x = gap + idx * (pillW + gap)
+                    drawRoundRect(
+                        color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.70f),
+                        topLeft = Offset(x, (h - bh) / 2f),
+                        size = Size(pillW, bh),
+                        cornerRadius = corner
                     )
                 }
             }

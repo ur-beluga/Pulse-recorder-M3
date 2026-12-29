@@ -13,6 +13,11 @@ enum class PulseTheme(val key: String, val label: String) {
     SAGE("sage", "Sage"),
     AMBER("amber", "Amber");
 
+    fun next(): PulseTheme {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+
     companion object {
         fun fromKey(key: String?): PulseTheme = entries.firstOrNull { it.key == key } ?: ROSE
     }
@@ -29,13 +34,13 @@ enum class ThemeMode(val key: String) {
 }
 
 enum class StudioWaveStyle(val key: String, val label: String) {
-    BARS("bars", "Bars"),
     LIQUID("liquid", "Liquid"),
     BLOB("blob", "Blob"),
-    PARTICLES("particles", "Stream");
+    PARTICLES("particles", "Stream"),
+    CAPSULES("capsules", "Capsules");
 
     companion object {
-        fun fromKey(key: String?): StudioWaveStyle = entries.firstOrNull { it.key == key } ?: BARS
+        fun fromKey(key: String?): StudioWaveStyle = entries.firstOrNull { it.key == key } ?: LIQUID
     }
 }
 

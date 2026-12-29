@@ -2,7 +2,6 @@ package com.pulse.recorder.ui
 
 import android.app.Activity
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -10,10 +9,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -78,6 +75,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -197,7 +197,6 @@ fun PulseRoot(
                 controller.isAppearanceLightNavigationBars = !colors.isDark
             }
         }
-        var paletteOpen by remember { mutableStateOf(false) }
 
         Box(
             modifier = Modifier
@@ -227,24 +226,13 @@ fun PulseRoot(
                     PulseTopBar(
                         activeTheme = uiState.theme,
                         isDark = colors.isDark,
-                        paletteOpen = paletteOpen,
-                        onTogglePalette = { paletteOpen = !paletteOpen },
-                        onSelectTheme = { theme, origin ->
-                            if (theme == uiState.theme) {
-                                paletteOpen = false
-                            } else {
-                                triggerThemeReveal(origin) {
-                                    viewModel.selectTheme(theme)
-                                    paletteOpen = false
-                                }
+                        onCycleTheme = { origin ->
+                            triggerThemeReveal(origin) {
+                                viewModel.cycleTheme()
                             }
                         },
-                        onOpenSettings = {
-                            paletteOpen = false
-                            viewModel.openSettings()
-                        },
+                        onOpenSettings = { viewModel.openSettings() },
                         onToggleDarkMode = { origin ->
-                            paletteOpen = false
                             triggerThemeReveal(origin) {
                                 viewModel.toggleDarkMode(colors.isDark)
                             }
@@ -268,7 +256,6 @@ fun PulseRoot(
                             AppTab.STUDIO -> StudioScreen(
                                 uiState = uiState,
                                 onRecordOrStop = {
-                                    paletteOpen = false
                                     if (uiState.recState == RecState.IDLE) onRequestMicAndStart()
                                     else viewModel.stopRecording()
                                 },
@@ -349,7 +336,6 @@ fun PulseRoot(
                     activeTab = uiState.activeTab,
                     clipCount = uiState.clips.size,
                     onSelectTab = { tab ->
-                        paletteOpen = false
                         viewModel.switchTab(tab)
                     },
                     modifier = Modifier
@@ -428,13 +414,12 @@ fun PulseRoot(
 private fun PulseTopBar(
     activeTheme: PulseTheme,
     isDark: Boolean,
-    paletteOpen: Boolean,
-    onTogglePalette: () -> Unit,
-    onSelectTheme: (PulseTheme, Offset) -> Unit,
+    onCycleTheme: (Offset) -> Unit,
     onOpenSettings: () -> Unit,
     onToggleDarkMode: (Offset) -> Unit
 ) {
     val colors = LocalPulseColors.current
+    var themeBtnCenter by remember { mutableStateOf(Offset.Zero) }
     var modeBtnCenter by remember { mutableStateOf(Offset.Zero) }
 
     Row(
@@ -477,52 +462,33 @@ private fun PulseTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.surfaceContainer)
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
-            ) {
-                PulseTheme.entries.forEach { theme ->
-                    val isSelected = theme == activeTheme
-                    var swatchCenter by remember(theme) { mutableStateOf(Offset.Zero) }
-                    AnimatedVisibility(
-                        visible = paletteOpen || isSelected,
-                        enter = expandHorizontally(spring(0.75f)) + fadeIn(tween(180)),
-                        exit = shrinkHorizontally(tween(180)) + fadeOut(tween(140))
-                    ) {
-                        val innerShape = if (isSelected) RoundedCornerShape(7.dp) else CircleShape
-                        val ringShape = RoundedCornerShape(9.dp)
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .onGloballyPositioned { coords ->
-                                    val pos = coords.positionInRoot()
-                                    swatchCenter = Offset(
-                                        pos.x + coords.size.width / 2f,
-                                        pos.y + coords.size.height / 2f
-                                    )
-                                }
-                                .then(
-                                    if (isSelected) Modifier
-                                        .border(1.5.dp, colors.onSurface, ringShape)
-                                        .padding(2.5.dp)
-                                    else Modifier.padding(2.dp)
-                                )
-                                .clip(innerShape)
-                                .background(Brush.linearGradient(swatchGradientColors(theme)))
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    if (!paletteOpen) onTogglePalette()
-                                    else onSelectTheme(theme, swatchCenter)
-                                }
+                    .size(40.dp)
+                    .onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        themeBtnCenter = Offset(
+                            pos.x + coords.size.width / 2f,
+                            pos.y + coords.size.height / 2f
                         )
                     }
-                }
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainer)
+                    .semantics { contentDescription = "Switch theme color (${activeTheme.label})" }
+                    .clickable(
+                        role = Role.Button,
+                        onClick = { onCycleTheme(themeBtnCenter) }
+                    )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .border(1.5.dp, colors.onSurface, RoundedCornerShape(8.dp))
+                        .padding(2.5.dp)
+                        .clip(RoundedCornerShape(5.5.dp))
+                        .background(Brush.linearGradient(swatchGradientColors(activeTheme)))
+                )
             }
 
             TopIconButton(

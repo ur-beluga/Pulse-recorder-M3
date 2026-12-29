@@ -188,16 +188,21 @@ fun ScallopRecordButton(
     val isPaused = recState == RecState.PAUSED
     val isActive = isRecording || isPaused
 
-    val spinTransition = rememberInfiniteTransition(label = "scallopSpin")
-    val spinDeg by spinTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 28000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scallopAngle"
-    )
+    val spinDeg = if (!isActive && !reducedMotion) {
+        val spinTransition = rememberInfiniteTransition(label = "scallopSpin")
+        val angle by spinTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 28000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "scallopAngle"
+        )
+        angle
+    } else {
+        0f
+    }
 
     val haloScale by animateFloatAsState(
         targetValue = when {

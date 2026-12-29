@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pulse</string>
-    <string name="notif_channel_name">Recording status</string>
-    <string name="notif_channel_desc">Shows when Pulse is actively recording in the background</string>
+    <string name="notif_channel_name">Recording bar</string>
+    <string name="notif_channel_desc">Live timer and controls while Pulse is recording</string>
 </resources>

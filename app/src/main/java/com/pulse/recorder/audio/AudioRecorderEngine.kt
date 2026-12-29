@@ -27,6 +27,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 /**
@@ -40,6 +41,7 @@ class AudioRecorderEngine(
 ) {
     companion object {
         const val BAR_COUNT = 38
+        private const val LIVE_SLOT_MS = 25L
         private const val PEAK_SLOT_MS = 50L
         private const val META_PERSIST_INTERVAL_MS = 2000L
 
@@ -181,9 +183,10 @@ class AudioRecorderEngine(
     }
 
     private fun runCaptureLoop(recorder: AudioRecord, draftFile: File) {
-        val samplesPerSlot = (WavUtils.SAMPLE_RATE * PEAK_SLOT_MS / 1000L).toInt() // 1102 samples = 50ms
-        val readShorts = ShortArray(samplesPerSlot)
-        val byteChunk = ByteArray(samplesPerSlot * 2)
+        // Read in 25ms chunks (~40 Hz) for smooth live visualizer response while keeping 50ms peak slots
+        val samplesPerRead = (WavUtils.SAMPLE_RATE * LIVE_SLOT_MS / 1000L).toInt() // 551 samples = 25ms
+        val readShorts = ShortArray(samplesPerRead)
+        val byteChunk = ByteArray(samplesPerRead * 2)
 
         try {
             BufferedOutputStream(FileOutputStream(draftFile), 16384).use { bos ->
@@ -191,6 +194,8 @@ class AudioRecorderEngine(
                 bos.flush()
 
                 var flushCounter = 0
+                var peakSlotTick = 0
+                var peakSlotAccum = 0f
                 while (scope.isActive && !isStopped.get()) {
                     val read = recorder.read(readShorts, 0, readShorts.size)
                     if (read <= 0) {
@@ -215,20 +220,31 @@ class AudioRecorderEngine(
                     bos.write(byteChunk, 0, read * 2)
                     totalPcmBytesWritten += read * 2L
                     flushCounter++
-                    if (flushCounter >= 4) { // flush to disk every ~200ms for crash safety
+                    if (flushCounter >= 8) { // flush to disk every ~200ms for crash safety
                         bos.flush()
                         flushCounter = 0
                     }
 
-                    val amp = (sqrt(sumSq / read).toFloat() * 4.6f).coerceIn(0.08f, 1.0f)
+                    val rms = sqrt(sumSq / read).toFloat()
+                    val peakAmp = (rms * 4.6f).coerceIn(0.08f, 1.0f)
+                    // Perceptual voice curve tuned for Android VOICE_RECOGNITION / MIC gain levels
+                    val gated = ((rms - 0.004f) / 0.17f).coerceIn(0f, 1f)
+                    val visualAmp = gated.pow(0.55f).coerceIn(0f, 1f)
                     val elapsedMs = (totalPcmBytesWritten * 1000L) / (WavUtils.SAMPLE_RATE * 2L)
+
+                    peakSlotAccum = max(peakSlotAccum, peakAmp)
+                    peakSlotTick++
 
                     val barSnapshot: List<Float>
                     val flagSnapshot: List<ClipFlag>
                     synchronized(rawPeaksLock) {
-                        rawPeaks.add(amp)
-                        for (i in 0 until BAR_COUNT - 1) slidingBars[i] = slidingBars[i + 1]
-                        slidingBars[BAR_COUNT - 1] = amp
+                        if (peakSlotTick >= 2) { // 50ms peak slot for saved waveform
+                            rawPeaks.add(peakSlotAccum)
+                            for (i in 0 until BAR_COUNT - 1) slidingBars[i] = slidingBars[i + 1]
+                            slidingBars[BAR_COUNT - 1] = peakSlotAccum
+                            peakSlotAccum = 0f
+                            peakSlotTick = 0
+                        }
                         barSnapshot = slidingBars.toList()
                         flagSnapshot = flagsList.toList()
                     }
@@ -236,7 +252,7 @@ class AudioRecorderEngine(
                     _telemetry.value = LiveTelemetry(
                         recState = RecState.RECORDING,
                         elapsedMs = elapsedMs,
-                        liveAmp = amp,
+                        liveAmp = visualAmp,
                         barLevels = barSnapshot,
                         flags = flagSnapshot
                     )
