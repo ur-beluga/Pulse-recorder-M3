@@ -1,16 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+  <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
+  <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
-  <application android:label="Pulse Native" android:icon="@drawable/icon" android:theme="@style/AppTheme">
-    <activity android:name=".MainActivity" android:exported="true">
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <application android:label="Pulse" android:icon="@drawable/icon" android:theme="@style/AppTheme">
+    <activity android:name=".MainActivity" android:exported="true"
+        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|keyboard|keyboardHidden">
       <intent-filter>
         <action android:name="android.intent.action.MAIN"/>
         <category android:name="android.intent.category.LAUNCHER"/>
       </intent-filter>
     </activity>
     <service android:name=".RecService" android:exported="false" android:foregroundServiceType="microphone"/>
-    <provider android:name="androidx.core.content.FileProvider" android:authorities="com.pulse.nativeapp.files"
+    <provider android:name="androidx.core.content.FileProvider" android:authorities="com.pulse.recorder.files"
         android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/paths"/>
     </provider>
