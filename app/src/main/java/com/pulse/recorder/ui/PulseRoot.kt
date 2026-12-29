@@ -496,7 +496,6 @@ private fun PulseTopBar(
                         val innerShape = if (isSelected) RoundedCornerShape(7.dp) else CircleShape
                         val ringShape = RoundedCornerShape(9.dp)
                         Box(
-                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(26.dp)
                                 .onGloballyPositioned { coords ->
