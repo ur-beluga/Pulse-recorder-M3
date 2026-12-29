@@ -75,6 +75,7 @@ import com.pulse.recorder.model.RenameTarget
 import com.pulse.recorder.model.TrimSession
 import com.pulse.recorder.ui.components.PlayPauseMorphButton
 import com.pulse.recorder.ui.theme.LocalPulseColors
+import com.pulse.recorder.ui.theme.OutfitFontFamily
 import com.pulse.recorder.util.DeviceFeedback
 import java.util.Locale
 import kotlin.math.abs
@@ -205,6 +206,7 @@ fun TrimDialog(
                 ) {
                     Text(
                         text = "Trim clip",
+                        fontFamily = OutfitFontFamily,
                         color = colors.onSurface,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -534,6 +536,7 @@ fun RenameDialog(
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
                     text = heading,
+                    fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -593,6 +596,7 @@ fun AudioSettingsDialog(
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
                     text = "Audio settings",
+                    fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -717,6 +721,7 @@ fun RecoverDraftDialog(
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
                     text = "Recover recording?",
+                    fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold
@@ -785,6 +790,7 @@ fun DiscardRecordingDialog(
             Column(modifier = Modifier.padding(24.dp)) {
                 Text(
                     text = "Discard recording?",
+                    fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold

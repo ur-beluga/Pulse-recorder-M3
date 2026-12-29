@@ -78,6 +78,7 @@ import com.pulse.recorder.model.SortOrder
 import com.pulse.recorder.ui.components.LibraryWaveScrubber
 import com.pulse.recorder.ui.components.PlayPauseMorphButton
 import com.pulse.recorder.ui.theme.LocalPulseColors
+import com.pulse.recorder.ui.theme.OutfitFontFamily
 import com.pulse.recorder.viewmodel.PulseUiState
 import kotlin.math.max
 
@@ -178,10 +179,11 @@ fun LibraryScreen(
         ) {
             Text(
                 text = "Library",
+                fontFamily = OutfitFontFamily,
                 color = colors.onSurface,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.6).sp
+                letterSpacing = (-0.7).sp
             )
             SearchField(
                 value = uiState.searchQuery,
@@ -549,9 +551,11 @@ private fun ClipCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = clip.title,
+                        fontFamily = OutfitFontFamily,
                         color = titleColor,
-                        fontSize = 16.sp,
+                        fontSize = 16.5.sp,
                         fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.25).sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

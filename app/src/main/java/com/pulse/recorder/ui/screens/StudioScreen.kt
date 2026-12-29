@@ -68,11 +68,10 @@ import com.pulse.recorder.model.RecState
 import com.pulse.recorder.model.StudioWaveStyle
 import com.pulse.recorder.ui.components.ScallopRecordButton
 import com.pulse.recorder.ui.components.StudioWaveCanvas
+import com.pulse.recorder.ui.components.addWordmarkBlobPath
 import com.pulse.recorder.ui.theme.LocalPulseColors
+import com.pulse.recorder.ui.theme.OutfitFontFamily
 import com.pulse.recorder.viewmodel.PulseUiState
-import kotlin.math.PI
-import kotlin.math.cos
-import kotlin.math.sin
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -147,16 +146,18 @@ fun StudioScreen(
             text = buildAnnotatedString {
                 withStyle(
                     SpanStyle(
-                        fontSize = 68.sp,
+                        fontFamily = OutfitFontFamily,
+                        fontSize = 70.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = timerColor,
-                        letterSpacing = (-2.6).sp
+                        letterSpacing = (-3.1).sp
                     )
                 ) {
                     append(Formatters.formatTimerMain(uiState.elapsedMs))
                 }
                 withStyle(
                     SpanStyle(
+                        fontFamily = OutfitFontFamily,
                         fontSize = 31.sp,
                         fontWeight = FontWeight.Bold,
                         color = colors.onSurfaceMuted
@@ -165,7 +166,10 @@ fun StudioScreen(
                     append(Formatters.formatTimerTenth(uiState.elapsedMs))
                 }
             },
-            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+            style = androidx.compose.ui.text.TextStyle(
+                fontFamily = OutfitFontFamily,
+                fontFeatureSettings = "tnum"
+            ),
             modifier = Modifier.graphicsLayer {
                 scaleX = timerScale
                 scaleY = timerScale
@@ -442,19 +446,7 @@ private fun WaveStyleIcon(style: StudioWaveStyle, tint: Color) {
                 drawPath(p2, tint.copy(alpha = 0.55f), style = Stroke(width = sw * 0.85f, cap = StrokeCap.Round))
             }
             StudioWaveStyle.BLOB -> {
-                val path = Path()
-                val cx = w / 2f
-                val cy = h / 2f
-                val baseR = w * 0.38f
-                val amp = w * 0.08f
-                for (i in 0..48) {
-                    val a = (i / 48f) * (PI * 2.0).toFloat()
-                    val r = baseR + sin(a * 8f) * amp
-                    val x = cx + cos(a) * r
-                    val y = cy + sin(a) * r
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
+                val path = Path().apply { addWordmarkBlobPath(w, h) }
                 drawPath(path, tint)
             }
             StudioWaveStyle.PARTICLES -> {
