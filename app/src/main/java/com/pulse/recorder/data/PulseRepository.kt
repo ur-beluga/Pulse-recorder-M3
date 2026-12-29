@@ -67,7 +67,7 @@ class PulseRepository(private val context: Context) {
 
     fun nextClipNumber(existingClips: List<AudioClip> = emptyList()): Int {
         var counter = prefs.getInt("clip_counter", 0)
-        val regex = Regex("(?:Morning|Afternoon|Evening|Recovered) Note (\d+)$")
+        val regex = Regex("""(?:Morning|Afternoon|Evening|Recovered) Note (\d+)$""")
         for (c in existingClips) {
             val m = regex.find(c.title)
             if (m != null) {

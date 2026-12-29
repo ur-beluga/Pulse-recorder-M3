@@ -195,7 +195,7 @@ object Formatters {
 
     fun sanitizeFileName(title: String): String {
         val cleaned = title.trim()
-            .replace(Regex("[^\p{L}\p{M}\p{N}_-]+"), "_")
+            .replace(Regex("""[^\p{L}\p{M}\p{N}_-]+"""), "_")
             .trim('_')
             .lowercase(Locale.getDefault())
         return if (cleaned.isNotEmpty()) cleaned else "recording"

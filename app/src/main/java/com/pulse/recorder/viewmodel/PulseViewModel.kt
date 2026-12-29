@@ -401,7 +401,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     isBusy = false
                 )
             }
-            emitSnackbar(if (savedOk) "Saved "$title"" else "Saved in memory — storage write failed")
+            emitSnackbar(if (savedOk) "Saved \"$title\"" else "Saved in memory — storage write failed")
 
             // Refine waveform & exact duration directly from decoded WAV on background thread
             viewModelScope.launch(Dispatchers.IO) {
@@ -472,7 +472,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     withContext(Dispatchers.IO) { repository.clearDraft() }
                     _uiState.update { it.copy(pendingDraft = null, isBusy = false) }
                     val title = _uiState.value.clips.firstOrNull { it.id == draft.unsavedClipId }?.title ?: "clip"
-                    emitSnackbar("Saved "$title"")
+                    emitSnackbar("Saved \"$title\"")
                 } else {
                     _uiState.update { it.copy(isBusy = false) }
                     emitSnackbar("Still can’t save to storage. Try freeing space.", durationMs = 4000L)
@@ -532,7 +532,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     isBusy = false
                 )
             }
-            emitSnackbar(if (stored) "Recovered "$title"" else "Recovered in memory — storage save failed")
+            emitSnackbar(if (stored) "Recovered \"$title\"" else "Recovered in memory — storage save failed")
         }
     }
 
