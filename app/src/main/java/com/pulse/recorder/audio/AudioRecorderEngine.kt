@@ -42,6 +42,13 @@ class AudioRecorderEngine(
         const val BAR_COUNT = 38
         private const val PEAK_SLOT_MS = 50L
         private const val META_PERSIST_INTERVAL_MS = 2000L
+
+        private fun idleBarValue(index: Int): Float {
+            val centerFalloff = 1f - kotlin.math.abs((index.toFloat() / (BAR_COUNT - 1)) * 2f - 1f) * 0.55f
+            return 0.12f * centerFalloff
+        }
+
+        private fun defaultIdleBars(): List<Float> = List(BAR_COUNT) { idx -> idleBarValue(idx) }
     }
 
     data class LiveTelemetry(
@@ -414,13 +421,4 @@ class AudioRecorderEngine(
         audioRecord = null
     }
 
-    private fun idleBarValue(index: Int): Float {
-        val centerFalloff = 1f - kotlin.math.abs((index.toFloat() / (BAR_COUNT - 1)) * 2f - 1f) * 0.55f
-        return 0.12f * centerFalloff
-    }
-
-    private fun defaultIdleBars(): List<Float> = List(BAR_COUNT) { idx ->
-        val centerFalloff = 1f - kotlin.math.abs((idx.toFloat() / (BAR_COUNT - 1)) * 2f - 1f) * 0.55f
-        0.12f * centerFalloff
-    }
 }

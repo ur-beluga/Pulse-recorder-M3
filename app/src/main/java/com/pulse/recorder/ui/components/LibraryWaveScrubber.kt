@@ -117,7 +117,7 @@ fun LibraryWaveScrubber(
                         )
                     } else {
                         drawRoundRect(
-                            color = colors.muted.copy(alpha = 0.55f),
+                            color = colors.onSurfaceMuted.copy(alpha = 0.55f),
                             topLeft = Offset(x, y),
                             size = Size(rw, rh),
                             cornerRadius = CornerRadius(corner, corner),
@@ -151,7 +151,7 @@ fun LibraryWaveScrubber(
                     )
                 } else {
                     drawRoundRect(
-                        color = colors.muted.copy(alpha = 0.60f),
+                        color = colors.onSurfaceMuted.copy(alpha = 0.60f),
                         topLeft = Offset(x, y),
                         size = Size(barW, barH),
                         cornerRadius = CornerRadius(r, r),

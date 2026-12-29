@@ -287,7 +287,7 @@ fun TrimDialog(
                             val inside = x in x1..x2
                             val bh = max(minH, v * maxBarH)
                             drawRoundRect(
-                                color = if (inside) colors.primary else colors.muted.copy(alpha = 0.30f),
+                                color = if (inside) colors.primary else colors.onSurfaceMuted.copy(alpha = 0.30f),
                                 topLeft = Offset(x - barW / 2f, (h - bh) / 2f),
                                 size = Size(barW, bh),
                                 cornerRadius = CornerRadius(barR, barR)

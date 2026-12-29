@@ -121,8 +121,9 @@ fun PlayPauseMorphButton(
                 val scale = 1f + p * 0.5f
                 val strokeAlpha = (1f - p) * 0.8f
                 val rad = (cornerRadius.toPx() * scale)
-                val sw = size.toPx() * scale
-                val offset = (size.toPx() - sw) / 2f
+                val basePx = this.size.width
+                val sw = basePx * scale
+                val offset = (basePx - sw) / 2f
                 drawRoundRect(
                     color = colors.primary.copy(alpha = strokeAlpha),
                     topLeft = androidx.compose.ui.geometry.Offset(offset, offset),
