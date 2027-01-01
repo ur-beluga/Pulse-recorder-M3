@@ -1159,7 +1159,7 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             if (result.isSuccess) {
                 val transcript = result.getOrThrow()
                 if (transcript.text.isBlank()) {
-                    emitSnackbar("No clear speech detected in "${clip.title}"")
+                    emitSnackbar("No clear speech detected in \"${clip.title}\"")
                 } else {
                     updateClipInStore(clip.id) { it.copy(transcript = transcript) }
                     DeviceFeedback.vibratePattern(appContext, longArrayOf(0, 10, 30, 14))
