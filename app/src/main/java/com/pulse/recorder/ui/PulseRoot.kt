@@ -93,6 +93,7 @@ import com.pulse.recorder.ui.dialogs.AudioSettingsDialog
 import com.pulse.recorder.ui.dialogs.DiscardRecordingDialog
 import com.pulse.recorder.ui.dialogs.RecoverDraftDialog
 import com.pulse.recorder.ui.dialogs.RenameDialog
+import com.pulse.recorder.ui.dialogs.TranscriptionModelsDialog
 import com.pulse.recorder.ui.dialogs.TrimDialog
 import com.pulse.recorder.ui.screens.LibraryScreen
 import com.pulse.recorder.ui.screens.StudioScreen
@@ -286,7 +287,10 @@ fun PulseRoot(
                                 onTrim = { viewModel.openTrim(it) },
                                 onRenameClip = { viewModel.openRenameClip(it) },
                                 onExport = { viewModel.exportClip(it) },
-                                onDeleteClip = { viewModel.deleteClip(it) }
+                                onDeleteClip = { viewModel.deleteClip(it) },
+                                onTranscribeClip = { viewModel.transcribeClip(it) },
+                                onCopyTranscript = { viewModel.copyTranscript(it) },
+                                onOpenAsrModels = { viewModel.openAsrModelsDialog() }
                             )
                         }
                     }
@@ -386,8 +390,29 @@ fun PulseRoot(
         if (uiState.showSettingsDialog) {
             AudioSettingsDialog(
                 settings = uiState.audioSettings,
+                asrLanguageName = uiState.asrLanguageName,
+                asrLanguageReady = uiState.asrLanguageReady,
+                autoTranscribe = uiState.autoTranscribe,
                 onUpdate = { viewModel.updateAudioSettings(it) },
+                onToggleAutoTranscribe = { viewModel.setAutoTranscribe(it) },
+                onOpenAsrModels = {
+                    viewModel.closeSettings()
+                    viewModel.openAsrModelsDialog()
+                },
                 onDismiss = { viewModel.closeSettings() }
+            )
+        }
+
+        if (uiState.showAsrModelsDialog) {
+            TranscriptionModelsDialog(
+                selectedCode = uiState.asrLanguageCode,
+                catalog = uiState.asrCatalog,
+                isLoadingCatalog = uiState.asrCatalogLoading,
+                downloadState = uiState.asrDownload,
+                onSelectOrDownload = { viewModel.selectOrDownloadAsrLanguage(it) },
+                onDeletePack = { viewModel.deleteAsrLanguagePack(it) },
+                onRefresh = { viewModel.refreshAsrCatalog(forceRefresh = true) },
+                onDismiss = { viewModel.closeAsrModelsDialog() }
             )
         }
 

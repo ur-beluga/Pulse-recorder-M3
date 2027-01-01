@@ -21,6 +21,41 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Set up Rust for Android TinyASR
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+
+      - name: Cache TinyASR Rust Build
+        uses: actions/cache@v4
+        with:
+          path: |
+            /tmp/tinyasr/target
+            ~/.cargo/registry
+          key: tinyasr-android-${{ runner.os }}-v1
+
+      - name: Build TinyASR Native Libraries (arm64-v8a & armeabi-v7a)
+        run: |
+          if [ ! -d /tmp/tinyasr/.git ]; then
+            rm -rf /tmp/tinyasr
+            git clone --depth=1 --filter=blob:none --sparse https://github.com/dkaraush/tinyasr.git /tmp/tinyasr
+            cd /tmp/tinyasr
+            git sparse-checkout set --cone src include
+          else
+            cd /tmp/tinyasr
+            git fetch --depth=1 origin main
+            git reset --hard origin/main
+          fi
+          cargo build --release --features c-api --target aarch64-linux-android
+          cargo build --release --features c-api --target armv7-linux-androideabi
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p app/src/main/cpp/tinyasr/include
+          mkdir -p app/src/main/cpp/tinyasr/libs/arm64-v8a
+          mkdir -p app/src/main/cpp/tinyasr/libs/armeabi-v7a
+          cp /tmp/tinyasr/include/tinyasr.h app/src/main/cpp/tinyasr/include/tinyasr.h
+          cp /tmp/tinyasr/target/aarch64-linux-android/release/libtinyasr.a app/src/main/cpp/tinyasr/libs/arm64-v8a/libtinyasr.a
+          cp /tmp/tinyasr/target/armv7-linux-androideabi/release/libtinyasr.a app/src/main/cpp/tinyasr/libs/armeabi-v7a/libtinyasr.a
+
       - name: Setup Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,7 +29,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -68,6 +79,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.pulse.recorder.audio.WavUtils
+import com.pulse.recorder.model.AsrDownloadState
+import com.pulse.recorder.model.AsrLanguageOption
 import com.pulse.recorder.model.AudioSettings
 import com.pulse.recorder.model.Formatters
 import com.pulse.recorder.model.PendingDraft
@@ -583,7 +596,12 @@ fun RenameDialog(
 @Composable
 fun AudioSettingsDialog(
     settings: AudioSettings,
+    asrLanguageName: String,
+    asrLanguageReady: Boolean,
+    autoTranscribe: Boolean,
     onUpdate: (AudioSettings) -> Unit,
+    onToggleAutoTranscribe: (Boolean) -> Unit,
+    onOpenAsrModels: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalPulseColors.current
@@ -593,9 +611,13 @@ fun AudioSettingsDialog(
             color = colors.surfaceLow,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(24.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp)
+            ) {
                 Text(
-                    text = "Audio settings",
+                    text = "Audio & Transcript",
                     fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
@@ -622,14 +644,73 @@ fun AudioSettingsDialog(
                         onCheckedChange = { onUpdate(settings.copy(autoGainControl = it)) }
                     )
                 }
-                Spacer(Modifier.height(12.dp))
+
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = "Settings apply to new recordings and live when supported by your device.",
+                    text = "Offline Transcription (TinyASR)",
+                    fontFamily = OutfitFontFamily,
                     color = colors.onSurfaceMuted,
                     fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 18.sp
+                    fontWeight = FontWeight.ExtraBold
                 )
+                Spacer(Modifier.height(8.dp))
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colors.surfaceCard)
+                            .clickable { onOpenAsrModels() }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(colors.primaryContainer)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Translate,
+                                contentDescription = null,
+                                tint = colors.onPrimaryContainer,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Language & offline models",
+                                color = colors.onSurface,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (asrLanguageReady) "$asrLanguageName · Ready offline"
+                                else "$asrLanguageName · Download (~32 MB)",
+                                color = if (asrLanguageReady) colors.primary else colors.onSurfaceMuted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Manage languages",
+                            tint = colors.onSurfaceMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    AudioSettingSwitchRow(
+                        title = "Auto-transcribe clips",
+                        description = "Automatically transcribe right after stopping",
+                        checked = autoTranscribe,
+                        onCheckedChange = onToggleAutoTranscribe
+                    )
+                }
+
                 Spacer(Modifier.height(16.dp))
                 Row(
                     horizontalArrangement = Arrangement.End,
@@ -863,5 +944,281 @@ private fun DialogPrimaryButton(text: String, onClick: () -> Unit) {
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+// =============================================================================
+// 6. TINYASR OFFLINE LANGUAGE MODELS DIALOG
+// =============================================================================
+
+@Composable
+fun TranscriptionModelsDialog(
+    selectedCode: String,
+    catalog: List<AsrLanguageOption>,
+    isLoadingCatalog: Boolean,
+    downloadState: AsrDownloadState?,
+    onSelectOrDownload: (AsrLanguageOption) -> Unit,
+    onDeletePack: (AsrLanguageOption) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalPulseColors.current
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(catalog, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) catalog
+        else catalog.filter {
+            it.displayName.lowercase().contains(q) || it.code.lowercase().contains(q)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = colors.surfaceLow,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 28.dp)
+                .widthIn(max = 460.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(22.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Offline Voice Models",
+                            fontFamily = OutfitFontFamily,
+                            color = colors.onSurface,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Telegram TinyASR · 100% on-device (~32 MB/pack)",
+                            color = colors.onSurfaceMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .clickable { onDismiss() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Close",
+                            tint = colors.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // Active download progress banner
+                if (downloadState != null) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(colors.primaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = downloadState.statusText,
+                            color = colors.onPrimaryContainer,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (downloadState.progress < 0f) {
+                            LinearProgressIndicator(
+                                color = colors.primary,
+                                trackColor = colors.surfaceCard.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { downloadState.progress.coerceIn(0f, 1f) },
+                                color = colors.primary,
+                                trackColor = colors.surfaceCard.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = {
+                        Text(
+                            text = "Search 75 languages (English, Bengali…)",
+                            fontSize = 13.5.sp,
+                            color = colors.onSurfaceMuted
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.onSurfaceMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = colors.onSurfaceMuted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { query = "" }
+                            )
+                        }
+                    } else null,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.primary,
+                        unfocusedBorderColor = colors.outlineSoft,
+                        focusedContainerColor = colors.surfaceCard,
+                        unfocusedContainerColor = colors.surfaceCard,
+                        focusedTextColor = colors.onSurface,
+                        unfocusedTextColor = colors.onSurface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(10.dp))
+
+                if (isLoadingCatalog && catalog.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(220.dp)
+                    ) {
+                        CircularProgressIndicator(color = colors.primary)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(310.dp)
+                    ) {
+                        items(filtered, key = { it.code }) { option ->
+                            val isSelected = option.code.equals(selectedCode, ignoreCase = true)
+                            val isDownloadingThis = downloadState?.packFileName == option.packFileName
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (isSelected) colors.primaryContainer else colors.surfaceCard)
+                                    .clickable(enabled = downloadState == null) {
+                                        onSelectOrDownload(option)
+                                    }
+                                    .padding(horizontal = 13.dp, vertical = 11.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = option.displayName,
+                                        color = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val sub = when {
+                                        isDownloadingThis -> "Downloading pack…"
+                                        option.isDownloaded && isSelected -> "Active · Ready offline"
+                                        option.isDownloaded -> "Ready offline · Tap to select"
+                                        else -> "${option.code} · Tap to download (~32 MB)"
+                                    }
+                                    Text(
+                                        text = sub,
+                                        color = if (isSelected) colors.onPrimaryContainer.copy(alpha = 0.8f) else colors.onSurfaceMuted,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+
+                                if (isDownloadingThis) {
+                                    CircularProgressIndicator(
+                                        color = colors.primary,
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                } else if (option.isDownloaded) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "Downloaded",
+                                        tint = if (isSelected) colors.onPrimaryContainer else colors.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.surfaceContainer)
+                                            .clickable(enabled = downloadState == null) {
+                                                onDeletePack(option)
+                                            }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Delete pack",
+                                            tint = colors.onSurfaceMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Download",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    DialogFlatButton(text = "Refresh list", onClick = onRefresh)
+                    DialogPrimaryButton(text = "Done", onClick = onDismiss)
+                }
+            }
+        }
     }
 }

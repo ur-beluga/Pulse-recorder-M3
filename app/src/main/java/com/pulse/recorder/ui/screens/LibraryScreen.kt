@@ -41,13 +41,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -105,6 +110,9 @@ fun LibraryScreen(
     onRenameClip: (AudioClip) -> Unit,
     onExport: (AudioClip) -> Unit,
     onDeleteClip: (AudioClip) -> Unit,
+    onTranscribeClip: (AudioClip) -> Unit,
+    onCopyTranscript: (AudioClip) -> Unit,
+    onOpenAsrModels: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = LocalPulseColors.current
@@ -382,7 +390,12 @@ fun LibraryScreen(
                         onTrim = { onTrim(clip) },
                         onRenameClip = { onRenameClip(clip) },
                         onExport = { onExport(clip) },
-                        onDeleteClip = { onDeleteClip(clip) }
+                        onDeleteClip = { onDeleteClip(clip) },
+                        isTranscribing = clip.id in uiState.transcribingClipIds,
+                        asrLanguageLabel = uiState.asrLanguageName,
+                        onTranscribe = { onTranscribeClip(clip) },
+                        onCopyTranscript = { onCopyTranscript(clip) },
+                        onOpenAsrModels = onOpenAsrModels
                     )
                 }
             }
@@ -473,7 +486,12 @@ private fun ClipCard(
     onTrim: () -> Unit,
     onRenameClip: () -> Unit,
     onExport: () -> Unit,
-    onDeleteClip: () -> Unit
+    onDeleteClip: () -> Unit,
+    isTranscribing: Boolean,
+    asrLanguageLabel: String,
+    onTranscribe: () -> Unit,
+    onCopyTranscript: () -> Unit,
+    onOpenAsrModels: () -> Unit
 ) {
     val colors = LocalPulseColors.current
     val cardBg by animateColorAsState(
@@ -586,6 +604,14 @@ private fun ClipCard(
                                 color = subColor,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (clip.transcript != null && clip.transcript.text.isNotBlank()) {
+                            Text(
+                                text = "· CC",
+                                color = colors.primary,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
@@ -769,7 +795,24 @@ private fun ClipCard(
                         )
                     }
 
-                    // Action bar: Flag here | Share | Trim | Rename | Download | Delete
+                    // Offline TinyASR Transcript Card (interactive word timestamps + copy + re-run)
+                    if (isTranscribing || (clip.transcript != null && clip.transcript.text.isNotBlank())) {
+                        TranscriptPanel(
+                            clip = clip,
+                            isTranscribing = isTranscribing,
+                            isLoaded = isLoaded,
+                            isPlaying = isPlaying,
+                            currentSec = currentSec,
+                            recActive = recActive,
+                            asrLanguageLabel = asrLanguageLabel,
+                            onSeekToSec = onSeekToSec,
+                            onCopy = onCopyTranscript,
+                            onRetranscribe = onTranscribe,
+                            onOpenAsrModels = onOpenAsrModels
+                        )
+                    }
+
+                    // Action bar: Flag | Transcribe | Share | Trim | Rename | Download | Delete
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -777,12 +820,43 @@ private fun ClipCard(
                             .fillMaxWidth()
                             .padding(top = 2.dp)
                     ) {
-                        SmallPillButton(
-                            text = "⚑ Flag here",
-                            enabled = true,
-                            onClick = onFlagHere
-                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SmallPillButton(
+                                text = "⚑ Flag",
+                                enabled = true,
+                                onClick = onFlagHere
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .alpha(if (!isTranscribing) 1f else 0.55f)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (clip.transcript != null) colors.secondaryContainer
+                                        else colors.primaryContainer
+                                    )
+                                    .clickable(enabled = !isTranscribing, onClick = onTranscribe)
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Subtitles,
+                                        contentDescription = "Transcribe",
+                                        tint = if (clip.transcript != null) colors.onSecondaryContainer else colors.onPrimaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isTranscribing) "Working…" else "Transcribe",
+                                        color = if (clip.transcript != null) colors.onSecondaryContainer else colors.onPrimaryContainer,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                             DrawerIconAction(Icons.Rounded.Share, "Share", enabled = true, onClick = onShare)
                             DrawerIconAction(Icons.Rounded.ContentCut, "Trim", enabled = !recActive, onClick = onTrim)
                             DrawerIconAction(Icons.Rounded.Edit, "Rename", enabled = true, onClick = onRenameClip)
@@ -851,5 +925,151 @@ private fun DrawerIconAction(
             tint = if (destructive) colors.rec else colors.onSurfaceMuted,
             modifier = Modifier.size(16.dp)
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TranscriptPanel(
+    clip: AudioClip,
+    isTranscribing: Boolean,
+    isLoaded: Boolean,
+    isPlaying: Boolean,
+    currentSec: Double,
+    recActive: Boolean,
+    asrLanguageLabel: String,
+    onSeekToSec: (Double) -> Unit,
+    onCopy: () -> Unit,
+    onRetranscribe: () -> Unit,
+    onOpenAsrModels: () -> Unit
+) {
+    val colors = LocalPulseColors.current
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surfaceCard)
+            .padding(14.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainer)
+                    .clickable { onOpenAsrModels() }
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Translate,
+                    contentDescription = "Choose transcription language",
+                    tint = colors.primary,
+                    modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = if (isTranscribing) asrLanguageLabel else (clip.transcript?.languageCode?.uppercase() ?: asrLanguageLabel),
+                    color = colors.onSurface,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            if (!isTranscribing && clip.transcript != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .clickable { onCopy() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Copy transcript",
+                            tint = colors.onSurfaceMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainer)
+                            .clickable { onRetranscribe() }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Re-transcribe",
+                            tint = colors.onSurfaceMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isTranscribing) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(vertical = 4.dp)
+            ) {
+                CircularProgressIndicator(
+                    color = colors.primary,
+                    strokeWidth = 2.5.dp,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Transcribing offline with TinyASR…",
+                    color = colors.onSurfaceMuted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        } else {
+            val tr = clip.transcript
+            if (tr != null) {
+                val clickableWords = tr.words.filter { it.text != "\n" && it.text != "\n\n" }
+                if (clickableWords.isNotEmpty() && clickableWords.size <= 160) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        clickableWords.forEach { w ->
+                            val isActiveWord = isLoaded && (isPlaying || currentSec > 0.0) &&
+                                currentSec >= w.startSec - 0.06 && currentSec <= w.endSec + 0.12
+                            Text(
+                                text = w.text,
+                                color = if (isActiveWord) colors.onPrimaryContainer else colors.onSurface,
+                                fontSize = 13.5.sp,
+                                fontWeight = if (isActiveWord) FontWeight.ExtraBold else FontWeight.Medium,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(if (isActiveWord) colors.primaryContainer else Color.Transparent)
+                                    .clickable(enabled = !recActive) { onSeekToSec(w.startSec) }
+                                    .padding(horizontal = if (isActiveWord) 4.dp else 1.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = tr.text,
+                        color = colors.onSurface,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 20.sp
+                    )
+                }
+            }
+        }
     }
 }

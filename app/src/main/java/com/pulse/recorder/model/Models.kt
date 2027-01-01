@@ -88,6 +88,37 @@ data class ClipFlag(
     val label: String
 )
 
+data class TranscriptWord(
+    val text: String,
+    val startSec: Double,
+    val endSec: Double,
+    val join: Boolean = false
+)
+
+data class ClipTranscript(
+    val languageCode: String,
+    val text: String,
+    val words: List<TranscriptWord> = emptyList(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class AsrLanguageOption(
+    val code: String,
+    val displayName: String,
+    val packFileName: String,
+    val downloadUrl: String,
+    val version: Int,
+    val isDownloaded: Boolean,
+    val sharedLanguages: List<String> = emptyList()
+)
+
+data class AsrDownloadState(
+    val packFileName: String,
+    val languageName: String,
+    val progress: Float, // 0f..1f, or -1f when indeterminate/unpacking
+    val statusText: String
+)
+
 data class AudioClip(
     val id: String,
     val title: String,
@@ -96,7 +127,8 @@ data class AudioClip(
     val fileName: String,
     val peaks: List<Float>,
     val wave: List<Float>,
-    val flags: List<ClipFlag>
+    val flags: List<ClipFlag>,
+    val transcript: ClipTranscript? = null
 )
 
 data class PendingDraft(

@@ -1,16 +1,22 @@
 package com.pulse.recorder.viewmodel
 
 import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pulse.recorder.asr.TinyAsrManager
 import com.pulse.recorder.audio.AudioPlayerEngine
 import com.pulse.recorder.audio.AudioRecorderEngine
 import com.pulse.recorder.audio.RecordingService
 import com.pulse.recorder.audio.WavUtils
 import com.pulse.recorder.data.PulseRepository
 import com.pulse.recorder.model.AppTab
+import com.pulse.recorder.model.AsrDownloadState
+import com.pulse.recorder.model.AsrLanguageOption
 import com.pulse.recorder.model.AudioClip
 import com.pulse.recorder.model.AudioSettings
 import com.pulse.recorder.model.ClipFlag
@@ -82,7 +88,16 @@ data class PulseUiState(
     val trimSession: TrimSession? = null,
     val trimPreviewPlaying: Boolean = false,
     val trimPreviewSec: Double = 0.0,
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+    val asrLanguageCode: String = "en",
+    val asrLanguageName: String = "English",
+    val asrLanguageReady: Boolean = false,
+    val autoTranscribe: Boolean = false,
+    val asrCatalog: List<AsrLanguageOption> = emptyList(),
+    val asrCatalogLoading: Boolean = false,
+    val asrDownload: AsrDownloadState? = null,
+    val transcribingClipIds: Set<String> = emptySet(),
+    val showAsrModelsDialog: Boolean = false
 ) {
     val playbackSpeed: Float
         get() = Formatters.PLAYBACK_SPEEDS[speedIndex % Formatters.PLAYBACK_SPEEDS.size]
@@ -90,7 +105,14 @@ data class PulseUiState(
     val visibleClips: List<AudioClip>
         get() {
             val q = searchQuery.trim().lowercase()
-            val filtered = if (q.isEmpty()) clips else clips.filter { it.title.lowercase().contains(q) }
+            val filtered = if (q.isEmpty()) {
+                clips
+            } else {
+                clips.filter { clip ->
+                    clip.title.lowercase().contains(q) ||
+                        (clip.transcript?.text?.lowercase()?.contains(q) == true)
+                }
+            }
             return when (sortOrder) {
                 SortOrder.NEWEST -> filtered.sortedByDescending { it.createdAt }
                 SortOrder.OLDEST -> filtered.sortedBy { it.createdAt }
@@ -106,7 +128,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
     private val appContext = application.applicationContext
     val repository = PulseRepository(appContext)
+    private val asrManager = TinyAsrManager(appContext)
     private val player = AudioPlayerEngine()
+    private var pendingTranscribeClipId: String? = null
     private val recorder = AudioRecorderEngine(
         draftDir = repository.draftDir,
         onPersistMeta = { draft -> repository.saveDraftMeta(draft) }
@@ -119,7 +143,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             waveStyle = repository.getWaveStyle(),
             playStyle = repository.getPlayStyle(),
             sortOrder = repository.getSortOrder(),
-            audioSettings = repository.getAudioSettings()
+            audioSettings = repository.getAudioSettings(),
+            asrLanguageCode = repository.getAsrLanguage(),
+            asrLanguageName = asrManager.displayNameForCode(repository.getAsrLanguage()),
+            autoTranscribe = repository.getAutoTranscribe()
         )
     )
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
@@ -180,6 +207,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                     RecordingService.NotificationCommand.STOP_AND_SAVE -> stopRecording()
                 }
             }
+        }
+
+        viewModelScope.launch {
+            refreshAsrCatalog(forceRefresh = false)
         }
 
         viewModelScope.launch {
@@ -474,6 +505,9 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             emitSnackbar(if (savedOk) "Saved \"$title\"" else "Saved in memory — storage write failed")
+            if (_uiState.value.autoTranscribe && _uiState.value.asrLanguageReady) {
+                transcribeClip(initialClip, allowModelPrompt = false)
+            }
 
             // Refine waveform & exact duration directly from decoded WAV on background thread
             viewModelScope.launch(Dispatchers.IO) {
@@ -949,7 +983,206 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ---- Offline Voice Transcription (TinyASR) ----
+
+    fun openAsrModelsDialog() {
+        _uiState.update { it.copy(showAsrModelsDialog = true) }
+        refreshAsrCatalog(forceRefresh = _uiState.value.asrCatalog.isEmpty())
+    }
+
+    fun closeAsrModelsDialog() {
+        pendingTranscribeClipId = null
+        _uiState.update { it.copy(showAsrModelsDialog = false) }
+    }
+
+    fun setAutoTranscribe(enabled: Boolean) {
+        repository.setAutoTranscribe(enabled)
+        DeviceFeedback.vibrateClick(appContext, 8L)
+        _uiState.update { it.copy(autoTranscribe = enabled) }
+        if (enabled && !_uiState.value.asrLanguageReady) {
+            emitSnackbar("Download a language pack to enable offline transcription")
+        }
+    }
+
+    fun refreshAsrCatalog(forceRefresh: Boolean = true) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(asrCatalogLoading = true) }
+            val (options, ready) = withContext(Dispatchers.IO) {
+                val list = asrManager.loadCatalog(forceRefresh = forceRefresh)
+                val lang = _uiState.value.asrLanguageCode
+                list to asrManager.isLanguageReady(lang)
+            }
+            _uiState.update { st ->
+                st.copy(
+                    asrCatalog = options,
+                    asrLanguageName = asrManager.displayNameForCode(st.asrLanguageCode),
+                    asrLanguageReady = ready,
+                    asrCatalogLoading = false
+                )
+            }
+        }
+    }
+
+    fun selectOrDownloadAsrLanguage(option: AsrLanguageOption) {
+        if (option.isDownloaded) {
+            repository.setAsrLanguage(option.code)
+            DeviceFeedback.vibrateClick(appContext, 10L)
+            _uiState.update {
+                it.copy(
+                    asrLanguageCode = option.code,
+                    asrLanguageName = option.displayName,
+                    asrLanguageReady = true
+                )
+            }
+            val pendingId = pendingTranscribeClipId
+            if (pendingId != null) {
+                pendingTranscribeClipId = null
+                _uiState.update { it.copy(showAsrModelsDialog = false) }
+                val clip = _uiState.value.clips.firstOrNull { it.id == pendingId }
+                if (clip != null) transcribeClip(clip, allowModelPrompt = false)
+            } else {
+                emitSnackbar("Transcription language: ${option.displayName}")
+            }
+            return
+        }
+
+        if (_uiState.value.asrDownload != null) {
+            emitSnackbar("Wait for the current model download to finish")
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    asrDownload = AsrDownloadState(
+                        packFileName = option.packFileName,
+                        languageName = option.displayName,
+                        progress = 0f,
+                        statusText = "Connecting to Hugging Face…"
+                    )
+                )
+            }
+
+            val result = withContext(Dispatchers.IO) {
+                asrManager.downloadLanguagePack(option.code) { prog, status ->
+                    _uiState.update { st ->
+                        st.copy(
+                            asrDownload = AsrDownloadState(
+                                packFileName = option.packFileName,
+                                languageName = option.displayName,
+                                progress = prog,
+                                statusText = status
+                            )
+                        )
+                    }
+                }
+            }
+
+            if (result.isSuccess) {
+                repository.setAsrLanguage(option.code)
+                val updatedList = withContext(Dispatchers.IO) { asrManager.getCachedOptions() }
+                val ready = withContext(Dispatchers.IO) { asrManager.isLanguageReady(option.code) }
+                _uiState.update {
+                    it.copy(
+                        asrDownload = null,
+                        asrCatalog = updatedList,
+                        asrLanguageCode = option.code,
+                        asrLanguageName = option.displayName,
+                        asrLanguageReady = ready
+                    )
+                }
+                DeviceFeedback.vibratePattern(appContext, longArrayOf(0, 12, 30, 16))
+                emitSnackbar("${option.displayName} model ready offline")
+
+                val pendingId = pendingTranscribeClipId
+                if (pendingId != null && ready) {
+                    pendingTranscribeClipId = null
+                    _uiState.update { it.copy(showAsrModelsDialog = false) }
+                    val clip = _uiState.value.clips.firstOrNull { it.id == pendingId }
+                    if (clip != null) transcribeClip(clip, allowModelPrompt = false)
+                }
+            } else {
+                val msg = result.exceptionOrNull()?.message ?: "Download failed"
+                _uiState.update { it.copy(asrDownload = null) }
+                emitSnackbar("Could not download model: $msg", durationMs = 4200L)
+            }
+        }
+    }
+
+    fun deleteAsrLanguagePack(option: AsrLanguageOption) {
+        if (_uiState.value.asrDownload != null || _uiState.value.transcribingClipIds.isNotEmpty()) {
+            emitSnackbar("Wait until download or transcription finishes")
+            return
+        }
+        viewModelScope.launch {
+            asrManager.deleteLanguagePack(option.packFileName)
+            val updatedList = withContext(Dispatchers.IO) { asrManager.getCachedOptions() }
+            val ready = withContext(Dispatchers.IO) { asrManager.isLanguageReady(_uiState.value.asrLanguageCode) }
+            _uiState.update {
+                it.copy(
+                    asrCatalog = updatedList,
+                    asrLanguageReady = ready
+                )
+            }
+            emitSnackbar("Removed ${option.displayName} pack")
+        }
+    }
+
+    fun transcribeClip(clip: AudioClip, allowModelPrompt: Boolean = true) {
+        val st = _uiState.value
+        if (clip.id in st.transcribingClipIds) return
+        if (!asrManager.isNativeReady()) {
+            emitSnackbar("TinyASR engine unavailable in this build", durationMs = 3600L)
+            return
+        }
+
+        val langCode = st.asrLanguageCode
+        if (!st.asrLanguageReady) {
+            if (allowModelPrompt) {
+                pendingTranscribeClipId = clip.id
+                openAsrModelsDialog()
+                emitSnackbar("Download a language pack (~32 MB) once for offline transcription")
+            }
+            return
+        }
+
+        DeviceFeedback.vibrateClick(appContext, 10L)
+        _uiState.update { it.copy(transcribingClipIds = it.transcribingClipIds + clip.id) }
+
+        viewModelScope.launch {
+            val result = asrManager.transcribeWavFile(
+                wavFile = repository.clipFile(clip),
+                languageCode = langCode
+            )
+            _uiState.update { it.copy(transcribingClipIds = it.transcribingClipIds - clip.id) }
+
+            if (result.isSuccess) {
+                val transcript = result.getOrThrow()
+                if (transcript.text.isBlank()) {
+                    emitSnackbar("No clear speech detected in "${clip.title}"")
+                } else {
+                    updateClipInStore(clip.id) { it.copy(transcript = transcript) }
+                    DeviceFeedback.vibratePattern(appContext, longArrayOf(0, 10, 30, 14))
+                    emitSnackbar("Transcript ready")
+                }
+            } else {
+                val err = result.exceptionOrNull()?.message ?: "Transcription failed"
+                emitSnackbar(err, durationMs = 4200L)
+            }
+        }
+    }
+
+    fun copyTranscript(clip: AudioClip) {
+        val text = clip.transcript?.text?.trim().orEmpty()
+        if (text.isEmpty()) return
+        val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(clip.title, text))
+        DeviceFeedback.vibrateClick(appContext, 8L)
+        emitSnackbar("Transcript copied")
+    }
+
     override fun onCleared() {
+        asrManager.release()
         player.releaseAll()
         if (_uiState.value.recState != RecState.IDLE) {
             RecordingService.stopService(appContext)

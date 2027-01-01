@@ -266,4 +266,25 @@ object WavUtils {
         }
         return start to end
     }
+
+    /**
+     * Reads a 16-bit mono WAV file and resamples to 16 kHz mono float [-1, 1] for TinyASR.
+     */
+    fun readPcm16MonoAs16k(file: File): FloatArray {
+        val (src, srcRate) = readPcm16Mono(file)
+        if (src.isEmpty()) return FloatArray(0)
+        if (srcRate == 16000) return src
+        val ratio = srcRate.toDouble() / 16000.0
+        val outLen = max(1, (src.size.toDouble() / ratio).toInt())
+        val out = FloatArray(outLen)
+        val lastIdx = src.size - 1
+        for (i in 0 until outLen) {
+            val pos = i * ratio
+            val idx = pos.toInt().coerceIn(0, lastIdx)
+            val next = min(idx + 1, lastIdx)
+            val frac = (pos - idx).toFloat()
+            out[i] = src[idx] + (src[next] - src[idx]) * frac
+        }
+        return out
+    }
 }

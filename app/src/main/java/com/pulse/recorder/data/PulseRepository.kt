@@ -11,6 +11,8 @@ import com.pulse.recorder.audio.WavUtils
 import com.pulse.recorder.model.AudioClip
 import com.pulse.recorder.model.AudioSettings
 import com.pulse.recorder.model.ClipFlag
+import com.pulse.recorder.model.ClipTranscript
+import com.pulse.recorder.model.TranscriptWord
 import com.pulse.recorder.model.Formatters
 import com.pulse.recorder.model.LibraryPlayStyle
 import com.pulse.recorder.model.PendingDraft
@@ -65,6 +67,12 @@ class PulseRepository(private val context: Context) {
             .apply()
     }
 
+    fun getAsrLanguage(): String = prefs.getString("asr_lang", "en") ?: "en"
+    fun setAsrLanguage(code: String) = prefs.edit().putString("asr_lang", code).apply()
+
+    fun getAutoTranscribe(): Boolean = prefs.getBoolean("asr_auto", false)
+    fun setAutoTranscribe(enabled: Boolean) = prefs.edit().putBoolean("asr_auto", enabled).apply()
+
     fun nextClipNumber(existingClips: List<AudioClip> = emptyList()): Int {
         var counter = prefs.getInt("clip_counter", 0)
         val regex = Regex("""(?:Morning|Afternoon|Evening|Recovered) Note (\d+)$""")
@@ -111,6 +119,33 @@ class PulseRepository(private val context: Context) {
                         )
                     }
                 }
+                val trObj = obj.optJSONObject("transcript")
+                val transcript = if (trObj != null) {
+                    val trWords = ArrayList<TranscriptWord>()
+                    val wArr = trObj.optJSONArray("words")
+                    if (wArr != null) {
+                        for (k in 0 until wArr.length()) {
+                            val wo = wArr.optJSONObject(k) ?: continue
+                            val wt = wo.optString("t", "")
+                            if (wt.isEmpty()) continue
+                            trWords.add(
+                                TranscriptWord(
+                                    text = wt,
+                                    startSec = wo.optDouble("s", 0.0),
+                                    endSec = wo.optDouble("e", 0.0),
+                                    join = wo.optBoolean("j", false)
+                                )
+                            )
+                        }
+                    }
+                    ClipTranscript(
+                        languageCode = trObj.optString("lang", "en"),
+                        text = trObj.optString("text", ""),
+                        words = trWords,
+                        createdAt = trObj.optLong("createdAt", System.currentTimeMillis())
+                    )
+                } else null
+
                 out.add(
                     AudioClip(
                         id = obj.getString("id"),
@@ -120,7 +155,8 @@ class PulseRepository(private val context: Context) {
                         fileName = fileName,
                         peaks = peaks,
                         wave = wave,
-                        flags = flags
+                        flags = flags,
+                        transcript = transcript
                     )
                 )
             }
@@ -150,6 +186,23 @@ class PulseRepository(private val context: Context) {
                     flagsArr.put(fo)
                 }
                 obj.put("flags", flagsArr)
+                c.transcript?.let { tr ->
+                    val trObj = JSONObject()
+                    trObj.put("lang", tr.languageCode)
+                    trObj.put("text", tr.text)
+                    trObj.put("createdAt", tr.createdAt)
+                    val wArr = JSONArray()
+                    for (w in tr.words) {
+                        val wo = JSONObject()
+                        wo.put("t", w.text)
+                        wo.put("s", w.startSec)
+                        wo.put("e", w.endSec)
+                        if (w.join) wo.put("j", true)
+                        wArr.put(wo)
+                    }
+                    trObj.put("words", wArr)
+                    obj.put("transcript", trObj)
+                }
                 arr.put(obj)
             }
             val tmp = File(context.filesDir, "clips_index.json.tmp")
