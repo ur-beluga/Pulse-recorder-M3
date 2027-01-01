@@ -47,7 +47,7 @@ jobs:
             git reset --hard origin/main
           fi
           cargo build --release --features c-api --target aarch64-linux-android
-          cargo build --release --features c-api --target armv7-linux-androideabi
+          RUSTFLAGS="-C target-feature=+neon,+vfp3" cargo build --release --features c-api --target armv7-linux-androideabi
           cd "$GITHUB_WORKSPACE"
           mkdir -p app/src/main/cpp/tinyasr/include
           mkdir -p app/src/main/cpp/tinyasr/libs/arm64-v8a
