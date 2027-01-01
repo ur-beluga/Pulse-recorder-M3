@@ -800,7 +800,7 @@ private fun ClipCard(
                         TranscriptPanel(
                             clip = clip,
                             isTranscribing = isTranscribing,
-                            isLoaded = isLoaded,
+                            isLoaded = isPlaying || currentSec > 0.0,
                             isPlaying = isPlaying,
                             currentSec = currentSec,
                             recActive = recActive,
