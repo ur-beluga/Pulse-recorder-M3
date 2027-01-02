@@ -3,4 +3,6 @@
     <string name="app_name">Pulse</string>
     <string name="notif_channel_name">Recording bar</string>
     <string name="notif_channel_desc">Live timer and controls while Pulse is recording</string>
+    <string name="update_channel_name">App updates</string>
+    <string name="update_channel_desc">Notifies when a newer version of Pulse is available</string>
 </resources>

@@ -73,6 +73,15 @@ class PulseRepository(private val context: Context) {
     fun getAutoTranscribe(): Boolean = prefs.getBoolean("asr_auto", false)
     fun setAutoTranscribe(enabled: Boolean) = prefs.edit().putBoolean("asr_auto", enabled).apply()
 
+    fun getLastUpdateCheckMs(): Long = prefs.getLong("upd_last_check_ms", 0L)
+    fun setLastUpdateCheckMs(ts: Long) = prefs.edit().putLong("upd_last_check_ms", ts).apply()
+
+    fun getNotifiedUpdateTag(): String? = prefs.getString("upd_notified_tag", null)
+    fun setNotifiedUpdateTag(tag: String) = prefs.edit().putString("upd_notified_tag", tag).apply()
+
+    fun getDismissedUpdateTag(): String? = prefs.getString("upd_dismissed_tag", null)
+    fun setDismissedUpdateTag(tag: String) = prefs.edit().putString("upd_dismissed_tag", tag).apply()
+
     fun nextClipNumber(existingClips: List<AudioClip> = emptyList()): Int {
         var counter = prefs.getInt("clip_counter", 0)
         val regex = Regex("""(?:Morning|Afternoon|Evening|Recovered) Note (\d+)$""")

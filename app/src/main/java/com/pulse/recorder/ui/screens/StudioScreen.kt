@@ -16,8 +16,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,20 +44,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.SpanStyle
@@ -70,10 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pulse.recorder.model.Formatters
 import com.pulse.recorder.model.RecState
-import com.pulse.recorder.model.StudioWaveStyle
 import com.pulse.recorder.ui.components.ScallopRecordButton
 import com.pulse.recorder.ui.components.StudioWaveCanvas
-import com.pulse.recorder.ui.components.addWordmarkBlobPath
 import com.pulse.recorder.ui.theme.LocalPulseColors
 import com.pulse.recorder.ui.theme.OutfitFontFamily
 import com.pulse.recorder.viewmodel.PulseUiState
@@ -86,7 +78,6 @@ fun StudioScreen(
     onTogglePause: () -> Unit,
     onDiscard: () -> Unit,
     onAddFlag: () -> Unit,
-    onSelectWaveStyle: (StudioWaveStyle) -> Unit,
     onOpenRecoverDraft: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -95,6 +86,17 @@ fun StudioScreen(
     val isPaused = uiState.recState == RecState.PAUSED
     val isActive = isRec || isPaused
     var previewTrigger by remember { mutableIntStateOf(0) }
+    var lastObservedStyle by remember { mutableStateOf(uiState.waveStyle) }
+
+    // Play a smooth 2-second preview whenever the user picks a new visualizer style in Settings
+    LaunchedEffect(uiState.waveStyle) {
+        if (uiState.waveStyle != lastObservedStyle) {
+            lastObservedStyle = uiState.waveStyle
+            if (uiState.recState == RecState.IDLE) {
+                previewTrigger++
+            }
+        }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -182,7 +184,7 @@ fun StudioScreen(
             }
         )
 
-        // Waveform stage + 4-way animation switcher + live flag chips
+        // Clean waveform stage + live flag chips (visualizer style selector now lives in Settings)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,16 +196,6 @@ fun StudioScreen(
                 liveAmp = uiState.liveAmp,
                 previewTrigger = previewTrigger,
                 onTapPreview = {
-                    if (uiState.recState == RecState.IDLE) {
-                        previewTrigger++
-                    }
-                }
-            )
-
-            WaveStyleSwitcher(
-                selected = uiState.waveStyle,
-                onSelect = { style ->
-                    onSelectWaveStyle(style)
                     if (uiState.recState == RecState.IDLE) {
                         previewTrigger++
                     }
@@ -381,119 +373,6 @@ private fun StatusPill(recState: RecState) {
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun WaveStyleSwitcher(
-    selected: StudioWaveStyle,
-    onSelect: (StudioWaveStyle) -> Unit
-) {
-    val colors = LocalPulseColors.current
-    Surface(
-        shape = CircleShape,
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineSoft)
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.padding(4.dp)
-        ) {
-            StudioWaveStyle.entries.forEach { style ->
-                val isSelected = style == selected
-                val bg by animateColorAsState(
-                    if (isSelected) colors.primaryContainer else Color.Transparent,
-                    tween(200),
-                    label = "swBg"
-                )
-                val fg by animateColorAsState(
-                    if (isSelected) colors.onPrimaryContainer else colors.onSurfaceMuted,
-                    tween(200),
-                    label = "swFg"
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(bg)
-                        .clickable { onSelect(style) }
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
-                ) {
-                    WaveStyleIcon(style = style, tint = fg)
-                    Text(
-                        text = style.label,
-                        color = fg,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun WaveStyleIcon(style: StudioWaveStyle, tint: Color) {
-    Canvas(modifier = Modifier.size(14.dp)) {
-        val w = size.width
-        val h = size.height
-        val sw = 1.6.dp.toPx()
-        when (style) {
-            StudioWaveStyle.LIQUID -> {
-                val p1 = Path().apply {
-                    moveTo(0f, h * 0.5f)
-                    cubicTo(w * 0.25f, h * 0.1f, w * 0.38f, h * 0.1f, w * 0.5f, h * 0.5f)
-                    cubicTo(w * 0.62f, h * 0.9f, w * 0.78f, h * 0.9f, w, h * 0.42f)
-                }
-                drawPath(p1, tint, style = Stroke(width = sw, cap = StrokeCap.Round))
-                val p2 = Path().apply {
-                    moveTo(0f, h * 0.52f)
-                    cubicTo(w * 0.25f, h * 0.85f, w * 0.38f, h * 0.85f, w * 0.5f, h * 0.52f)
-                    cubicTo(w * 0.62f, h * 0.2f, w * 0.78f, h * 0.2f, w, h * 0.55f)
-                }
-                drawPath(p2, tint.copy(alpha = 0.55f), style = Stroke(width = sw * 0.85f, cap = StrokeCap.Round))
-            }
-            StudioWaveStyle.BLOB -> {
-                val path = Path().apply { addWordmarkBlobPath(w, h) }
-                drawPath(path, tint)
-            }
-            StudioWaveStyle.PARTICLES -> {
-                val dots = listOf(
-                    Triple(0.18f, 0.50f, 0.11f),
-                    Triple(0.38f, 0.32f, 0.14f),
-                    Triple(0.56f, 0.62f, 0.15f),
-                    Triple(0.76f, 0.38f, 0.12f),
-                    Triple(0.88f, 0.56f, 0.09f),
-                    Triple(0.42f, 0.72f, 0.09f)
-                )
-                dots.forEachIndexed { idx, (fx, fy, fr) ->
-                    drawCircle(
-                        color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.65f),
-                        radius = w * fr,
-                        center = Offset(w * fx, h * fy)
-                    )
-                }
-            }
-            StudioWaveStyle.CAPSULES -> {
-                val heights = listOf(0.36f, 0.78f, 0.56f, 0.86f)
-                val pillW = w * 0.17f
-                val gap = (w - pillW * heights.size) / (heights.size + 1)
-                val corner = CornerRadius(pillW / 2f, pillW / 2f)
-                heights.forEachIndexed { idx, frac ->
-                    val bh = h * frac
-                    val x = gap + idx * (pillW + gap)
-                    drawRoundRect(
-                        color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.70f),
-                        topLeft = Offset(x, (h - bh) / 2f),
-                        size = Size(pillW, bh),
-                        cornerRadius = corner
-                    )
-                }
-            }
-        }
     }
 }
 

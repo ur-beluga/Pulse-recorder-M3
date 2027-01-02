@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -330,6 +332,72 @@ fun StudioWaveCanvas(
                             cornerRadius = corner
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WaveStyleIcon(
+    style: StudioWaveStyle,
+    tint: Color,
+    modifier: Modifier = Modifier.size(16.dp)
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val sw = 1.6.dp.toPx()
+        when (style) {
+            StudioWaveStyle.LIQUID -> {
+                val p1 = Path().apply {
+                    moveTo(0f, h * 0.5f)
+                    cubicTo(w * 0.25f, h * 0.1f, w * 0.38f, h * 0.1f, w * 0.5f, h * 0.5f)
+                    cubicTo(w * 0.62f, h * 0.9f, w * 0.78f, h * 0.9f, w, h * 0.42f)
+                }
+                drawPath(p1, tint, style = Stroke(width = sw, cap = StrokeCap.Round))
+                val p2 = Path().apply {
+                    moveTo(0f, h * 0.52f)
+                    cubicTo(w * 0.25f, h * 0.85f, w * 0.38f, h * 0.85f, w * 0.5f, h * 0.52f)
+                    cubicTo(w * 0.62f, h * 0.2f, w * 0.78f, h * 0.2f, w, h * 0.55f)
+                }
+                drawPath(p2, tint.copy(alpha = 0.55f), style = Stroke(width = sw * 0.85f, cap = StrokeCap.Round))
+            }
+            StudioWaveStyle.BLOB -> {
+                val path = Path().apply { addWordmarkBlobPath(w, h) }
+                drawPath(path, tint)
+            }
+            StudioWaveStyle.PARTICLES -> {
+                val dots = listOf(
+                    Triple(0.18f, 0.50f, 0.11f),
+                    Triple(0.38f, 0.32f, 0.14f),
+                    Triple(0.56f, 0.62f, 0.15f),
+                    Triple(0.76f, 0.38f, 0.12f),
+                    Triple(0.88f, 0.56f, 0.09f),
+                    Triple(0.42f, 0.72f, 0.09f)
+                )
+                dots.forEachIndexed { idx, (fx, fy, fr) ->
+                    drawCircle(
+                        color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.65f),
+                        radius = w * fr,
+                        center = Offset(w * fx, h * fy)
+                    )
+                }
+            }
+            StudioWaveStyle.CAPSULES -> {
+                val heights = listOf(0.36f, 0.78f, 0.56f, 0.86f)
+                val pillW = w * 0.17f
+                val gap = (w - pillW * heights.size) / (heights.size + 1)
+                val corner = CornerRadius(pillW / 2f, pillW / 2f)
+                heights.forEachIndexed { idx, frac ->
+                    val bh = h * frac
+                    val x = gap + idx * (pillW + gap)
+                    drawRoundRect(
+                        color = tint.copy(alpha = if (idx % 2 == 0) 1f else 0.70f),
+                        topLeft = Offset(x, (h - bh) / 2f),
+                        size = Size(pillW, bh),
+                        cornerRadius = corner
+                    )
                 }
             }
         }

@@ -1,8 +1,11 @@
 package com.pulse.recorder.ui.dialogs
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -81,12 +85,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.pulse.recorder.audio.WavUtils
 import com.pulse.recorder.model.AsrDownloadState
 import com.pulse.recorder.model.AsrLanguageOption
+import com.pulse.recorder.model.AppUpdateInfo
 import com.pulse.recorder.model.AudioSettings
+import com.pulse.recorder.model.StudioWaveStyle
 import com.pulse.recorder.model.Formatters
 import com.pulse.recorder.model.PendingDraft
 import com.pulse.recorder.model.RenameTarget
 import com.pulse.recorder.model.TrimSession
 import com.pulse.recorder.ui.components.PlayPauseMorphButton
+import com.pulse.recorder.ui.components.WaveStyleIcon
 import com.pulse.recorder.ui.theme.LocalPulseColors
 import com.pulse.recorder.ui.theme.OutfitFontFamily
 import com.pulse.recorder.util.DeviceFeedback
@@ -596,12 +603,18 @@ fun RenameDialog(
 @Composable
 fun AudioSettingsDialog(
     settings: AudioSettings,
+    waveStyle: StudioWaveStyle,
     asrLanguageName: String,
     asrLanguageReady: Boolean,
     autoTranscribe: Boolean,
+    appVersionName: String,
+    availableUpdate: AppUpdateInfo?,
+    isCheckingUpdate: Boolean,
+    onSelectWaveStyle: (StudioWaveStyle) -> Unit,
     onUpdate: (AudioSettings) -> Unit,
     onToggleAutoTranscribe: (Boolean) -> Unit,
     onOpenAsrModels: () -> Unit,
+    onCheckOrOpenUpdate: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val colors = LocalPulseColors.current
@@ -617,13 +630,92 @@ fun AudioSettingsDialog(
                     .padding(24.dp)
             ) {
                 Text(
-                    text = "Audio & Transcript",
+                    text = "Settings",
                     fontFamily = OutfitFontFamily,
                     color = colors.onSurface,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
+
                 Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "Visualizer style",
+                    fontFamily = OutfitFontFamily,
+                    color = colors.onSurfaceMuted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(8.dp))
+
+                // 2x2 Material 3 Expressive visualizer selector (Liquid, Blob, Stream, Capsules)
+                val styleRows = StudioWaveStyle.entries.chunked(2)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    styleRows.forEach { rowItems ->
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            rowItems.forEach { style ->
+                                val isSelected = style == waveStyle
+                                val tileBg by animateColorAsState(
+                                    targetValue = if (isSelected) colors.primaryContainer else colors.surfaceCard,
+                                    animationSpec = tween(200),
+                                    label = "settingsWaveBg"
+                                )
+                                val tileFg by animateColorAsState(
+                                    targetValue = if (isSelected) colors.onPrimaryContainer else colors.onSurface,
+                                    animationSpec = tween(200),
+                                    label = "settingsWaveFg"
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = tileBg,
+                                    border = if (isSelected) BorderStroke(1.5.dp, colors.primary) else null,
+                                    onClick = { onSelectWaveStyle(style) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                                    ) {
+                                        WaveStyleIcon(
+                                            style = style,
+                                            tint = if (isSelected) colors.primary else colors.onSurfaceMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = style.label,
+                                            color = tileFg,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (isSelected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Selected",
+                                                tint = colors.primary,
+                                                modifier = Modifier.size(15.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Audio capture",
+                    fontFamily = OutfitFontFamily,
+                    color = colors.onSurfaceMuted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(8.dp))
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     AudioSettingSwitchRow(
                         title = "Noise suppression",
@@ -709,6 +801,75 @@ fun AudioSettingsDialog(
                         checked = autoTranscribe,
                         onCheckedChange = onToggleAutoTranscribe
                     )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "App updates",
+                    fontFamily = OutfitFontFamily,
+                    color = colors.onSurfaceMuted,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (availableUpdate != null) colors.primaryContainer else colors.surfaceCard)
+                        .clickable(enabled = !isCheckingUpdate) { onCheckOrOpenUpdate() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (availableUpdate != null) colors.primary else colors.surfaceContainer)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = if (availableUpdate != null) colors.onPrimary else colors.primary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (availableUpdate != null) "Update to ${availableUpdate.latestTag}"
+                            else "Check for updates",
+                            color = if (availableUpdate != null) colors.onPrimaryContainer else colors.onSurface,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = when {
+                                isCheckingUpdate -> "Checking GitHub Releases…"
+                                availableUpdate != null -> "Installed v$appVersionName · Tap to download"
+                                else -> "Pulse v$appVersionName · Up to date"
+                            },
+                            color = if (availableUpdate != null) colors.onPrimaryContainer.copy(alpha = 0.82f) else colors.onSurfaceMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (isCheckingUpdate) {
+                        CircularProgressIndicator(
+                            color = colors.primary,
+                            strokeWidth = 2.2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.ChevronRight,
+                            contentDescription = "Check for updates",
+                            tint = if (availableUpdate != null) colors.onPrimaryContainer else colors.onSurfaceMuted,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(16.dp))
@@ -1217,6 +1378,126 @@ fun TranscriptionModelsDialog(
                 ) {
                     DialogFlatButton(text = "Refresh list", onClick = onRefresh)
                     DialogPrimaryButton(text = "Done", onClick = onDismiss)
+                }
+            }
+        }
+    }
+}
+
+// =============================================================================
+// 7. APP UPDATE AVAILABLE DIALOG
+// =============================================================================
+
+@Composable
+fun AppUpdateDialog(
+    update: AppUpdateInfo,
+    onDownload: () -> Unit,
+    onViewReleaseNotes: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalPulseColors.current
+    val cleanedNotes = remember(update.releaseNotes) {
+        update.releaseNotes
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(8)
+            .joinToString("\n")
+            .ifBlank { "A new version of Pulse is ready on GitHub Releases." }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = colors.surfaceLow,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(24.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colors.primaryContainer)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = colors.onPrimaryContainer,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Update available",
+                            fontFamily = OutfitFontFamily,
+                            color = colors.onSurface,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 3.dp)
+                                .clip(CircleShape)
+                                .background(colors.secondaryContainer)
+                                .padding(horizontal = 9.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "v${update.currentVersion} → ${update.latestTag}",
+                                color = colors.onSecondaryContainer,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(colors.surfaceCard)
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        text = update.releaseName,
+                        color = colors.onSurface,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = cleanedNotes,
+                        color = colors.onSurfaceMuted,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        lineHeight = 18.sp
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    DialogFlatButton(text = "Later", onClick = onDismiss)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (update.apkDownloadUrl != null) {
+                            DialogFlatButton(text = "Notes", onClick = onViewReleaseNotes)
+                        }
+                        DialogPrimaryButton(
+                            text = if (update.apkDownloadUrl != null) "Update now" else "Open release",
+                            onClick = onDownload
+                        )
+                    }
                 }
             }
         }

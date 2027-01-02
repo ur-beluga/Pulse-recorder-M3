@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -67,6 +68,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -89,6 +91,7 @@ import com.pulse.recorder.model.PulseTheme
 import com.pulse.recorder.model.RecState
 import com.pulse.recorder.ui.components.OutlinedMicIcon
 import com.pulse.recorder.ui.components.WordmarkScallopCanvas
+import com.pulse.recorder.ui.dialogs.AppUpdateDialog
 import com.pulse.recorder.ui.dialogs.AudioSettingsDialog
 import com.pulse.recorder.ui.dialogs.DiscardRecordingDialog
 import com.pulse.recorder.ui.dialogs.RecoverDraftDialog
@@ -104,6 +107,7 @@ import com.pulse.recorder.ui.theme.swatchGradientColors
 import com.pulse.recorder.util.DeviceFeedback
 import com.pulse.recorder.viewmodel.PulseViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -129,6 +133,43 @@ fun PulseRoot(
     var revealMaxRadius by remember { mutableFloatStateOf(1f) }
     val revealProgress = remember { Animatable(0f) }
     var revealJob by remember { mutableStateOf<Job?>(null) }
+
+    // Smooth choreographed entrance animation when opening Pulse
+    val reducedMotion = remember(context) { DeviceFeedback.isReducedMotionEnabled(context) }
+    val topBarEnter = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val logoPopEnter = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val contentEnter = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    val navEnter = remember { Animatable(if (reducedMotion) 1f else 0f) }
+
+    LaunchedEffect(Unit) {
+        if (reducedMotion) return@LaunchedEffect
+        launch {
+            topBarEnter.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            )
+        }
+        launch {
+            logoPopEnter.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+        launch {
+            delay(55L)
+            contentEnter.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+        launch {
+            delay(115L)
+            navEnter.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+            )
+        }
+    }
 
     fun triggerThemeReveal(origin: Offset, applyChange: () -> Unit) {
         if (DeviceFeedback.isReducedMotionEnabled(context) || rootSize.width <= 1 || rootSize.height <= 1) {
@@ -227,6 +268,8 @@ fun PulseRoot(
                     PulseTopBar(
                         activeTheme = uiState.theme,
                         isDark = colors.isDark,
+                        hasUpdate = uiState.availableUpdate != null,
+                        logoPopProgress = logoPopEnter.value,
                         onCycleTheme = { origin ->
                             triggerThemeReveal(origin) {
                                 viewModel.cycleTheme()
@@ -237,6 +280,11 @@ fun PulseRoot(
                             triggerThemeReveal(origin) {
                                 viewModel.toggleDarkMode(colors.isDark)
                             }
+                        },
+                        modifier = Modifier.graphicsLayer {
+                            val p = topBarEnter.value.coerceIn(0f, 1f)
+                            alpha = p
+                            translationY = (1f - p) * (-14.dp.toPx())
                         }
                     )
 
@@ -252,6 +300,14 @@ fun PulseRoot(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .graphicsLayer {
+                                val p = contentEnter.value
+                                alpha = p.coerceIn(0f, 1f)
+                                translationY = (1f - p) * 22.dp.toPx()
+                                val s = 0.96f + 0.04f * p
+                                scaleX = s
+                                scaleY = s
+                            }
                     ) { tab ->
                         when (tab) {
                             AppTab.STUDIO -> StudioScreen(
@@ -263,7 +319,6 @@ fun PulseRoot(
                                 onTogglePause = { viewModel.togglePauseRecording() },
                                 onDiscard = { viewModel.requestDiscardRecording() },
                                 onAddFlag = { viewModel.addLiveFlag() },
-                                onSelectWaveStyle = { viewModel.setWaveStyle(it) },
                                 onOpenRecoverDraft = { viewModel.openRecoverDialog() }
                             )
                             AppTab.LIBRARY -> LibraryScreen(
@@ -345,6 +400,14 @@ fun PulseRoot(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(bottom = 16.dp)
+                        .graphicsLayer {
+                            val p = navEnter.value
+                            alpha = p.coerceIn(0f, 1f)
+                            translationY = (1f - p) * 32.dp.toPx()
+                            val s = 0.90f + 0.10f * p
+                            scaleX = s
+                            scaleY = s
+                        }
                 )
             }
 
@@ -390,16 +453,39 @@ fun PulseRoot(
         if (uiState.showSettingsDialog) {
             AudioSettingsDialog(
                 settings = uiState.audioSettings,
+                waveStyle = uiState.waveStyle,
                 asrLanguageName = uiState.asrLanguageName,
                 asrLanguageReady = uiState.asrLanguageReady,
                 autoTranscribe = uiState.autoTranscribe,
+                appVersionName = uiState.appVersionName,
+                availableUpdate = uiState.availableUpdate,
+                isCheckingUpdate = uiState.isCheckingUpdate,
+                onSelectWaveStyle = { viewModel.setWaveStyle(it) },
                 onUpdate = { viewModel.updateAudioSettings(it) },
                 onToggleAutoTranscribe = { viewModel.setAutoTranscribe(it) },
                 onOpenAsrModels = {
                     viewModel.closeSettings()
                     viewModel.openAsrModelsDialog()
                 },
+                onCheckOrOpenUpdate = {
+                    if (uiState.availableUpdate != null) {
+                        viewModel.closeSettings()
+                        viewModel.openUpdateDialog()
+                    } else {
+                        viewModel.checkForAppUpdate(manual = true)
+                    }
+                },
                 onDismiss = { viewModel.closeSettings() }
+            )
+        }
+
+        if (uiState.showUpdateDialog && uiState.availableUpdate != null) {
+            val update = uiState.availableUpdate!!
+            AppUpdateDialog(
+                update = update,
+                onDownload = { viewModel.openUpdateDownload(update) },
+                onViewReleaseNotes = { viewModel.openUpdateReleaseNotes(update) },
+                onDismiss = { viewModel.dismissUpdateDialog(rememberForVersion = true) }
             )
         }
 
@@ -439,9 +525,12 @@ fun PulseRoot(
 private fun PulseTopBar(
     activeTheme: PulseTheme,
     isDark: Boolean,
+    hasUpdate: Boolean,
+    logoPopProgress: Float,
     onCycleTheme: (Offset) -> Unit,
     onOpenSettings: () -> Unit,
-    onToggleDarkMode: (Offset) -> Unit
+    onToggleDarkMode: (Offset) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val colors = LocalPulseColors.current
     var themeBtnCenter by remember { mutableStateOf(Offset.Zero) }
@@ -450,7 +539,7 @@ private fun PulseTopBar(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(48.dp)
     ) {
@@ -460,7 +549,14 @@ private fun PulseTopBar(
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(30.dp)
+                modifier = Modifier
+                    .size(30.dp)
+                    .graphicsLayer {
+                        val s = 0.72f + 0.28f * logoPopProgress
+                        scaleX = s
+                        scaleY = s
+                        rotationZ = (1f - logoPopProgress) * (-18f)
+                    }
             ) {
                 WordmarkScallopCanvas(
                     color = colors.primary,
@@ -516,11 +612,23 @@ private fun PulseTopBar(
                 )
             }
 
-            TopIconButton(
-                icon = Icons.Rounded.Tune,
-                contentDescription = "Audio settings",
-                onClick = onOpenSettings
-            )
+            Box(modifier = Modifier.size(40.dp)) {
+                TopIconButton(
+                    icon = Icons.Rounded.Tune,
+                    contentDescription = "Settings",
+                    onClick = onOpenSettings
+                )
+                if (hasUpdate) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 5.dp, end = 5.dp)
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                    )
+                }
+            }
 
             Box(
                 contentAlignment = Alignment.Center,

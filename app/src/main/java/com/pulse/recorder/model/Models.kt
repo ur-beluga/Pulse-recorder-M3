@@ -119,6 +119,16 @@ data class AsrDownloadState(
     val statusText: String
 )
 
+data class AppUpdateInfo(
+    val latestTag: String,
+    val latestVersion: String,
+    val currentVersion: String,
+    val releaseName: String,
+    val releaseNotes: String,
+    val releasePageUrl: String,
+    val apkDownloadUrl: String?
+)
+
 data class AudioClip(
     val id: String,
     val title: String,

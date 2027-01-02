@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import com.pulse.recorder.audio.RecordingService
 import com.pulse.recorder.audio.WavUtils
 import com.pulse.recorder.data.PulseRepository
 import com.pulse.recorder.model.AppTab
+import com.pulse.recorder.model.AppUpdateInfo
 import com.pulse.recorder.model.AsrDownloadState
 import com.pulse.recorder.model.AsrLanguageOption
 import com.pulse.recorder.model.AudioClip
@@ -30,7 +32,9 @@ import com.pulse.recorder.model.SortOrder
 import com.pulse.recorder.model.StudioWaveStyle
 import com.pulse.recorder.model.ThemeMode
 import com.pulse.recorder.model.TrimSession
+import com.pulse.recorder.util.AppUpdateChecker
 import com.pulse.recorder.util.DeviceFeedback
+import com.pulse.recorder.util.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -97,7 +101,11 @@ data class PulseUiState(
     val asrCatalogLoading: Boolean = false,
     val asrDownload: AsrDownloadState? = null,
     val transcribingClipIds: Set<String> = emptySet(),
-    val showAsrModelsDialog: Boolean = false
+    val showAsrModelsDialog: Boolean = false,
+    val appVersionName: String = "1.1.1",
+    val availableUpdate: AppUpdateInfo? = null,
+    val showUpdateDialog: Boolean = false,
+    val isCheckingUpdate: Boolean = false
 ) {
     val playbackSpeed: Float
         get() = Formatters.PLAYBACK_SPEEDS[speedIndex % Formatters.PLAYBACK_SPEEDS.size]
@@ -146,7 +154,8 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
             audioSettings = repository.getAudioSettings(),
             asrLanguageCode = repository.getAsrLanguage(),
             asrLanguageName = asrManager.displayNameForCode(repository.getAsrLanguage()),
-            autoTranscribe = repository.getAutoTranscribe()
+            autoTranscribe = repository.getAutoTranscribe(),
+            appVersionName = AppUpdateChecker.installedVersionName(appContext)
         )
     )
     val uiState: StateFlow<PulseUiState> = _uiState.asStateFlow()
@@ -211,6 +220,10 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             refreshAsrCatalog(forceRefresh = false)
+        }
+
+        viewModelScope.launch {
+            checkForAppUpdate(manual = false)
         }
 
         viewModelScope.launch {
@@ -1179,6 +1192,96 @@ class PulseViewModel(application: Application) : AndroidViewModel(application) {
         cm?.setPrimaryClip(ClipData.newPlainText(clip.title, text))
         DeviceFeedback.vibrateClick(appContext, 8L)
         emitSnackbar("Transcript copied")
+    }
+
+    // ---- App Update Notifications (GitHub Releases) ----
+
+    fun checkForAppUpdate(manual: Boolean) {
+        if (_uiState.value.isCheckingUpdate) return
+        val now = System.currentTimeMillis()
+        val autoCooldownMs = 6L * 60L * 60L * 1000L // 6 hours for silent startup checks
+        if (!manual && (now - repository.getLastUpdateCheckMs() < autoCooldownMs)) {
+            return
+        }
+
+        _uiState.update { it.copy(isCheckingUpdate = true) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                AppUpdateChecker.checkLatestRelease(appContext)
+            }
+            _uiState.update { it.copy(isCheckingUpdate = false) }
+
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    repository.setLastUpdateCheckMs(System.currentTimeMillis())
+                    val info = result.info
+                    val alreadyNotified = repository.getNotifiedUpdateTag() == info.latestTag
+                    if (!alreadyNotified) {
+                        val posted = AppUpdateChecker.postUpdateNotification(
+                            context = appContext,
+                            info = info,
+                            accentColor = themeAccentColorArgb()
+                        )
+                        if (posted) {
+                            repository.setNotifiedUpdateTag(info.latestTag)
+                        }
+                    }
+
+                    val alreadyDismissed = repository.getDismissedUpdateTag() == info.latestTag
+                    _uiState.update {
+                        it.copy(
+                            availableUpdate = info,
+                            showUpdateDialog = manual || !alreadyDismissed
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    repository.setLastUpdateCheckMs(System.currentTimeMillis())
+                    _uiState.update { it.copy(availableUpdate = null) }
+                    if (manual) {
+                        emitSnackbar("Pulse v${result.currentVersion} is up to date")
+                    }
+                }
+                is UpdateCheckResult.Failed -> {
+                    if (manual) {
+                        emitSnackbar("Couldn't check for updates. Check your connection.")
+                    }
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        val update = _uiState.value.availableUpdate
+        if (update != null) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+        } else {
+            checkForAppUpdate(manual = true)
+        }
+    }
+
+    fun dismissUpdateDialog(rememberForVersion: Boolean = true) {
+        val tag = _uiState.value.availableUpdate?.latestTag
+        if (rememberForVersion && tag != null) {
+            repository.setDismissedUpdateTag(tag)
+        }
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun openUpdateDownload(info: AppUpdateInfo) {
+        val url = info.apkDownloadUrl ?: info.releasePageUrl
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        _shareEvents.tryEmit(intent)
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun openUpdateReleaseNotes(info: AppUpdateInfo) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(info.releasePageUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        _shareEvents.tryEmit(intent)
     }
 
     override fun onCleared() {
